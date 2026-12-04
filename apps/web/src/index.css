@@ -1389,8 +1389,16 @@ table caption {
 }
 
 .report-bucket li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
   padding: 0.15rem 0;
   border-bottom: 1px dotted var(--border);
+}
+
+.report-bucket li .amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .report-lower {

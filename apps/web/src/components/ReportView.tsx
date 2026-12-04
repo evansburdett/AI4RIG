@@ -56,7 +56,10 @@ export function ReportView({ snapshot, createdAt, clientName }: Props) {
             <p className="report-bucket-subtitle">{bucket.subtitle}</p>
             <ul>
               {bucket.lines.map((line) => (
-                <li key={line.label}>{line.label}</li>
+                <li key={line.label}>
+                  <span>{line.label}</span>
+                  {line.amountCents !== null ? <span className="amount">{formatCentsWhole(line.amountCents)}</span> : null}
+                </li>
               ))}
             </ul>
           </section>
