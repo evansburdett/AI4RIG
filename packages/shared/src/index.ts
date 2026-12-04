@@ -341,7 +341,7 @@ export interface ReportBucket {
   readonly subtitle: string;
   /** What the accounts hold in this bucket. */
   readonly actualCents: Cents;
-  /** What the bucket is for, in RIG's words. Reports from 0.1.6 also carry amounts, which are not shown. */
+  /** What the bucket is for, in RIG's words, with what the plan sets aside for it (null when it has no amount). */
   readonly lines: readonly { readonly label: string; readonly amountCents: Cents | null }[];
 }
 

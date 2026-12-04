@@ -24,7 +24,7 @@ import type {
   Ticker,
 } from './types.js';
 import { DEFAULT_THRESHOLDS } from './types.js';
-import { computePlanTotals } from './worksheet.js';
+import { computePlanTotals, type PlanTotals } from './worksheet.js';
 
 /** RIG's yearly spending budget from investments, as a share of total assets. */
 export const DEFAULT_BUDGET_BPS = 530;
@@ -35,22 +35,48 @@ const BUCKET_WORDS: Record<BucketType, { title: string; subtitle: string }> = {
   LATER: { title: 'Later Bucket', subtitle: 'Long Term Growth & Legacy Planning' },
 };
 
+type PurposeLine = ReportBucket['lines'][number];
+
+/** A plan amount beside a purpose; nothing beside it when the plan has none. */
+function line(label: string, amountCents: Cents | undefined): PurposeLine {
+  return { label, amountCents: amountCents === undefined || amountCents === 0 ? null : amountCents };
+}
+
 /**
- * What each bucket is for, as the Bucket Deliverable lists it. RIG asked on
- * 11/17 for the income lines to say how long they cover.
+ * What each bucket is for, as the Bucket Deliverable lists it, with what the
+ * plan sets aside for each beside it. RIG asked on 11/17 for the income lines
+ * to say how long they cover.
+ *
+ * The Soon worksheet has four lines the Deliverable does not name; each shows
+ * only when the plan uses it, so a plan without them reads exactly as RIG's
+ * sheet does. "Cash to Invest During Downturns" and the Later lines have no
+ * plan amount of their own.
  */
-function bucketPurposes(clientCase: ClientCase): Record<BucketType, readonly string[]> {
+function bucketPurposes(clientCase: ClientCase, totals: PlanTotals): Record<BucketType, readonly PurposeLine[]> {
   const months = clientCase.nowInputs.incomeDrawMonths;
   const years = clientCase.soonInputs.incomeGapYears;
+  const now = totals.now.lines.map((l) => l.amountCents);
+  const [income, hedge, bridge, healthcare, misc, forced, conservative] = totals.soon.lines.map((l) => l.amountCents);
+  const extras = [
+    line('Social Security Bridge', bridge),
+    line('Healthcare Gap', healthcare),
+    line('Other Planned Costs', misc),
+    line('Required Withdrawals', forced),
+  ].filter((l) => l.amountCents !== null);
   return {
-    NOW: [`Income - ${months} ${months === 1 ? 'Month' : 'Months'}`, 'Emergency Fund', 'Planned Expenses'],
-    SOON: [
-      years > 0 ? `Income - First Phase (${years} ${years === 1 ? 'Year' : 'Years'})` : 'Income - First Phase',
-      'Inflation Hedge',
-      'Cash to Invest During Downturns',
-      'Funds Invested Conservatively',
+    NOW: [
+      line(`Income - ${months} ${months === 1 ? 'Month' : 'Months'}`, now[0]),
+      line('Emergency Fund', now[1]),
+      line('Planned Expenses', now[2]),
     ],
-    LATER: ['Income - Second Phase', 'LTC / Disability', 'Inheritance'],
+    SOON: [
+      line(years > 0 ? `Income - First Phase (${years} ${years === 1 ? 'Year' : 'Years'})` : 'Income - First Phase', income),
+      line('Inflation Hedge', hedge),
+      ...extras,
+      line('Cash to Invest During Downturns', undefined),
+      line('Funds Invested Conservatively', conservative),
+    ],
+    LATER: [line('Income - Second Phase', undefined), line('LTC / Disability', undefined), line('Inheritance', undefined)],
   };
 }
 
@@ -234,14 +260,14 @@ export function buildReport(
   const perAccount = bucketsByAccount(clientCase, tickers);
   const actual = (bucket: BucketType) =>
     addCents(...perAccount.map((a) => (bucket === 'NOW' ? a.nowCents : bucket === 'SOON' ? a.soonCents : a.laterCents)));
-  const purposes = bucketPurposes(clientCase);
+  const purposes = bucketPurposes(clientCase, totals);
 
   const buckets = (['NOW', 'SOON', 'LATER'] as const).map(
     (bucket): ReportBucket => ({
       bucket,
       ...BUCKET_WORDS[bucket],
       actualCents: actual(bucket),
-      lines: purposes[bucket].map((label) => ({ label, amountCents: null })),
+      lines: purposes[bucket],
     }),
   );
 

@@ -6,7 +6,7 @@ import { PLACEHOLDER_TICKERS, RIG_FEE_TIERS } from '../fixtures/tickers.js';
 import { feesByAccount } from './breakdown.js';
 import { modelCsv, modelCsvName } from './modelCsv.js';
 import { bucketLight, buildReport, defaultGuardrails, guardrailLevels, guardrailLight, reportReadiness } from './report.js';
-import { accountAdvisoryFees } from './worksheet.js';
+import { accountAdvisoryFees, computePlanTotals } from './worksheet.js';
 
 const WORKBOOK_CASE = SAMPLE_CASES[0]!;
 const fees = feesByAccount(accountAdvisoryFees(WORKBOOK_CASE, RIG_FEE_TIERS));
@@ -65,10 +65,47 @@ describe('buildReport', () => {
     const years = WORKBOOK_CASE.soonInputs.incomeGapYears;
     expect(report.buckets.map((b) => b.lines.map((l) => l.label))).toEqual([
       [`Income - ${months} Months`, 'Emergency Fund', 'Planned Expenses'],
-      [`Income - First Phase (${years} Years)`, 'Inflation Hedge', 'Cash to Invest During Downturns', 'Funds Invested Conservatively'],
+      // The workbook's case uses a Social Security bridge and other costs, which the Deliverable does not name.
+      [
+        `Income - First Phase (${years} Years)`,
+        'Inflation Hedge',
+        'Social Security Bridge',
+        'Other Planned Costs',
+        'Cash to Invest During Downturns',
+        'Funds Invested Conservatively',
+      ],
       ['Income - Second Phase', 'LTC / Disability', 'Inheritance'],
     ]);
     expect(report.accounts).toHaveLength(3);
+  });
+
+  it('puts what the plan sets aside beside each purpose', () => {
+    const report = buildReport(WORKBOOK_CASE, PLACEHOLDER_TICKERS, RIG_FEE_TIERS, fees, defaultGuardrails(WORKBOOK_CASE), today);
+    const totals = computePlanTotals(WORKBOOK_CASE, RIG_FEE_TIERS);
+    const [now, soon, later] = report.buckets;
+    const amount = (cents: number) => (cents === 0 ? null : cents);
+    expect(now?.lines.map((l) => l.amountCents)).toEqual(totals.now.lines.slice(0, 3).map((l) => amount(l.amountCents)));
+    expect(soon?.lines[0]?.amountCents).toBe(amount(totals.soon.lines[0]?.amountCents ?? 0));
+    expect(soon?.lines[1]?.amountCents).toBe(amount(totals.soon.lines[1]?.amountCents ?? 0));
+    expect(soon?.lines.find((l) => l.label === 'Cash to Invest During Downturns')?.amountCents).toBeNull();
+    expect(later?.lines.every((l) => l.amountCents === null)).toBe(true);
+  });
+
+  it('adds a Soon line the Deliverable does not name only when the plan uses it', () => {
+    const withBridge = {
+      ...WORKBOOK_CASE,
+      soonInputs: {
+        ...WORKBOOK_CASE.soonInputs,
+        socialSecurityBridges: [{ id: 'b', label: 'Bridge', annualAmountCents: 10_000_00, years: 2, multiplier: 1 }],
+        healthcareGaps: [],
+        miscellaneousCosts: [],
+        forcedWithdrawals: [],
+      },
+    } as typeof WORKBOOK_CASE;
+    const labels = (c: typeof WORKBOOK_CASE) =>
+      buildReport(c, PLACEHOLDER_TICKERS, RIG_FEE_TIERS, fees, defaultGuardrails(c), today).buckets[1]?.lines.map((l) => l.label);
+    expect(labels(withBridge)).toContain('Social Security Bridge');
+    expect(labels(withBridge)).not.toContain('Healthcare Gap');
   });
 
   it('works out the spending guardrails from a 5.3% budget', () => {
